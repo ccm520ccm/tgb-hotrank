@@ -1,9 +1,11 @@
 name: tgb-relay
 
+# 单次 job 内部自己每 5 分钟抓一次、连续跑 ~5h40m。
+# GitHub 的 cron 只负责「约每 5 小时拉起一轮」，所以它的延迟基本不影响数据新鲜度。
 on:
   schedule:
-    - cron: "*/10 * * * *"   # 全天每 10 分钟（GitHub 实际排期可能有 0-10 分钟延迟）
-  workflow_dispatch: {}       # 也可在网页上手动点一下 Run
+    - cron: "0 */5 * * *"
+  workflow_dispatch: {}
 
 permissions:
   contents: write
@@ -15,7 +17,7 @@ concurrency:
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
 
@@ -26,23 +28,5 @@ jobs:
       - name: Install deps
         run: pip install requests
 
-      - name: Fetch 淘股吧 1 小时榜
-        run: python tgb_fetch.py
-
-      - name: Commit if changed
-        run: |
-          git config user.name "tgb-relay-bot"
-          git config user.email "bot@users.noreply.github.com"
-          if [ -n "$(git status --porcelain data/tgb.json)" ]; then
-            git add data/tgb.json
-            git commit -m "chore: update tgb.json $(date -u +%F' '%H:%M) UTC"
-            git push
-          else
-            echo "no change"
-          fi
-
-      - name: Purge jsDelivr cache
-        run: |
-          OWNER="${GITHUB_REPOSITORY%/*}"
-          REPO="${GITHUB_REPOSITORY#*/}"
-          curl -s -m 20 "https://purge.jsdelivr.net/gh/${OWNER}/${REPO}@main/data/tgb.json" || true
+      - name: 持续采集（每 5 分钟一次）
+        run: python tgb_loop.py
