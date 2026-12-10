@@ -1,0 +1,48 @@
+name: tgb-relay
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # 全天每 10 分钟（GitHub 实际排期可能有 0-10 分钟延迟）
+  workflow_dispatch: {}       # 也可在网页上手动点一下 Run
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tgb-relay
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: pip install requests
+
+      - name: Fetch 淘股吧 1 小时榜
+        run: python tgb_fetch.py
+
+      - name: Commit if changed
+        run: |
+          git config user.name "tgb-relay-bot"
+          git config user.email "bot@users.noreply.github.com"
+          if [ -n "$(git status --porcelain data/tgb.json)" ]; then
+            git add data/tgb.json
+            git commit -m "chore: update tgb.json $(date -u +%F' '%H:%M) UTC"
+            git push
+          else
+            echo "no change"
+          fi
+
+      - name: Purge jsDelivr cache
+        run: |
+          OWNER="${GITHUB_REPOSITORY%/*}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          curl -s -m 20 "https://purge.jsdelivr.net/gh/${OWNER}/${REPO}@main/data/tgb.json" || true
