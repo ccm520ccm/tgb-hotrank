@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """GitHub Actions 内部常驻循环：每 5 分钟抓一次淘股吧 1 小时榜前 20，
-提交 data/tgb.json 并 purge jsDelivr。单个 job 最多跑 ~5h40m，
-所以即使 GitHub 定时器延迟，数据也不会超过几分钟的年龄。
+提交 data/tgb.json 并 purge jsDelivr。单个 job 跑 25 分钟，
+由每 10 分钟一次的 cron 排队接力，避免几小时的数据空窗。
 """
 import os, subprocess, sys, time
 
-BUDGET = 5 * 3600 + 40 * 60   # 5h40m，留 20 分钟给 job 上限 6h
+BUDGET = 25 * 60              # 25 分钟，留 5 分钟给 job 上限 30 分钟
 INTERVAL = 300                # 5 分钟一次
 SQUASH_AFTER = 180            # 提交数超过就压成一条，避免仓库膨胀
 
@@ -80,8 +80,11 @@ def main():
             if commit_push():
                 purge()
         squash()
-        log("第 %s 轮完成，sleep %ss" % (round_no, INTERVAL))
-        time.sleep(INTERVAL)
+        log("第 %s 轮完成" % round_no)
+        remain = BUDGET - (time.time() - start)
+        if remain <= 0:
+            break
+        time.sleep(min(INTERVAL, remain))
     log("本轮 job 到时长上限，退出等下一轮调度")
 
 
