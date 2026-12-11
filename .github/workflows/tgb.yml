@@ -1,7 +1,7 @@
 name: tgb-relay
 
-# 每轮 job 跑 25 分钟（内部每 5 分钟抓一次淘股吧），结束前用 PAT 推一个 .relay 标记，
-# 由 push 事件立刻叫起下一轮 —— 不再依赖 GitHub 那个经常丢触发的免费定时器。
+# 每轮 job 跑 330 分钟（内部每 5 分钟抓一次淘股吧），结束前用 PAT 调 workflow_dispatch
+# 直接叫起下一轮（实测 push 事件不触发，API dispatch 可靠）。schedule 仅作兜底。
 # schedule 只作兜底：链若断了，最多 2 小时自愈。
 on:
   push:
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
         with:

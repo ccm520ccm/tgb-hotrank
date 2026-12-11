@@ -5,7 +5,7 @@
 """
 import os, subprocess, sys, time
 
-BUDGET = 25 * 60              # 25 分钟，留 5 分钟给 job 上限 30 分钟
+BUDGET = 330 * 60             # 330 分钟，留 20 分钟给 job 上限 350 分钟
 INTERVAL = 300                # 5 分钟一次
 SQUASH_AFTER = 180            # 提交数超过就压成一条，避免仓库膨胀
 
@@ -70,23 +70,28 @@ def purge():
        check=False)
 
 
-def handoff():
-    """用 PAT 推一个 .relay 标记，靠 push 事件把下一轮立刻叫起来（不依赖免费定时器）。"""
+def dispatch_next():
+    """用 PAT 直接调 workflow_dispatch 起下一轮 —— 比 push 事件可靠，实测有效。"""
     pat = os.environ.get("RELAY_PAT")
     repo = os.environ.get("GITHUB_REPOSITORY")
     if not pat or not repo:
         log("无 RELAY_PAT，跳过接力")
         return False
-    with open(os.path.join(ROOT, ".relay"), "w") as f:
-        f.write(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + "\n")
-    sh("git add .relay")
-    sh('git -c user.name=tgb-relay-bot -c user.email=bot@users.noreply.github.com '
-       'commit -q -m "chore: relay handoff"', check=False)
-    sh("git pull --rebase -q --autostash", check=False)
-    r = sh('git push -q "https://x-access-token:%s@github.com/%s.git" HEAD:main' % (pat, repo),
-           check=False)
-    log("接力推送 " + ("成功" if r.returncode == 0 else "失败"))
-    return r.returncode == 0
+    url = "https://api.github.com/repos/%s/actions/workflows/tgb.yml/dispatches" % repo
+    import json, urllib.request
+    req = urllib.request.Request(
+        url, data=json.dumps({"ref": "main"}).encode(),
+        headers={"Authorization": "Bearer " + pat,
+                 "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json",
+                 "User-Agent": "tgb-relay"}, method="POST")
+    try:
+        code = urllib.request.urlopen(req, timeout=20).status
+        log("接力 dispatch HTTP %s" % code)
+        return code in (201, 204)
+    except Exception as e:
+        log("接力 dispatch 失败: %s" % e)
+        return False
 
 
 def main():
@@ -105,7 +110,7 @@ def main():
             break
         time.sleep(min(INTERVAL, remain))
     log("本轮 job 到时长上限，交给下一轮")
-    handoff()
+    dispatch_next()
 
 
 if __name__ == "__main__":
