@@ -70,6 +70,25 @@ def purge():
        check=False)
 
 
+def handoff():
+    """用 PAT 推一个 .relay 标记，靠 push 事件把下一轮立刻叫起来（不依赖免费定时器）。"""
+    pat = os.environ.get("RELAY_PAT")
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    if not pat or not repo:
+        log("无 RELAY_PAT，跳过接力")
+        return False
+    with open(os.path.join(ROOT, ".relay"), "w") as f:
+        f.write(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + "\n")
+    sh("git add .relay")
+    sh('git -c user.name=tgb-relay-bot -c user.email=bot@users.noreply.github.com '
+       'commit -q -m "chore: relay handoff"', check=False)
+    sh("git pull --rebase -q --autostash", check=False)
+    r = sh('git push -q "https://x-access-token:%s@github.com/%s.git" HEAD:main' % (pat, repo),
+           check=False)
+    log("接力推送 " + ("成功" if r.returncode == 0 else "失败"))
+    return r.returncode == 0
+
+
 def main():
     start = time.time()
     round_no = 0
@@ -85,7 +104,8 @@ def main():
         if remain <= 0:
             break
         time.sleep(min(INTERVAL, remain))
-    log("本轮 job 到时长上限，退出等下一轮调度")
+    log("本轮 job 到时长上限，交给下一轮")
+    handoff()
 
 
 if __name__ == "__main__":

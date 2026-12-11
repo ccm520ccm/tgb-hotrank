@@ -1,12 +1,16 @@
 name: tgb-relay
 
-# 单个 job 内部每 5 分钟抓一次、连续跑 25 分钟。GitHub 的 cron 每 10 分钟
-# 排一次队（concurrency 只保留最新一个 pending），前一个 job 一结束，
-# 排队的 job 立刻接手，数据最坏也就落后几分钟，不会再出现几小时空窗。
+# 每轮 job 跑 25 分钟（内部每 5 分钟抓一次淘股吧），结束前用 PAT 推一个 .relay 标记，
+# 由 push 事件立刻叫起下一轮 —— 不再依赖 GitHub 那个经常丢触发的免费定时器。
+# schedule 只作兜底：链若断了，最多 2 小时自愈。
 on:
-  schedule:
-    - cron: "*/10 * * * *"
+  push:
+    branches: [main]
+    paths:
+      - ".relay"
   workflow_dispatch: {}
+  schedule:
+    - cron: "0 */2 * * *"
 
 permissions:
   contents: write
@@ -21,6 +25,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
       - uses: actions/setup-python@v5
         with:
@@ -30,4 +36,6 @@ jobs:
         run: pip install requests
 
       - name: 持续采集（每 5 分钟一次）
+        env:
+          RELAY_PAT: ${{ secrets.RELAY_PAT }}
         run: python tgb_loop.py
